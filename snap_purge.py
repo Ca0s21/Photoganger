@@ -1,3 +1,20 @@
+"""
+Snap Purge — Buscador de Fotos Duplicadas
+============================================
+Interfaz moderna (sidebar + tarjetas), selección inteligente de qué
+conservar, vista previa en grande, borrado seguro a la papelera de
+reciclaje, y soporte para 7 idiomas.
+
+Instalación de dependencias:
+    pip install pillow imagehash pillow-heif ttkbootstrap send2trash
+
+Ejecutar:
+    python snap_purge.py
+
+Archivos requeridos en la misma carpeta:
+    snap_purge_icon.ico   (ícono de la ventana / barra de tareas)
+    snap_purge_icon.png   (ícono mostrado dentro del panel lateral)
+"""
 
 import os
 import sys
@@ -20,7 +37,8 @@ except ImportError:
     sys.exit(1)
 
 try:
-    from PIL import Image, ImageTk
+    import numpy as np
+    from PIL import Image, ImageTk, ImageOps
 except ImportError:
     print("Falta Pillow. Instala con: pip install pillow imagehash pillow-heif")
     sys.exit(1)
@@ -35,21 +53,22 @@ try:
     import pillow_heif
     pillow_heif.register_heif_opener()
 except ImportError:
-    pass  # Soporte HEIC/HEIF "es cosa opcional"
+    pass  # Soporte HEIC/HEIF opcional
 
 try:
     from send2trash import send2trash
     HAS_TRASH = True
 except ImportError:
-    HAS_TRASH = False  # Si no está instalado, se hará un borrado permanente, se avisara de esto
+    HAS_TRASH = False  # Si no está instalado, se hará borrado permanente con aviso
 
-SUPPORTED_EXT = {'.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tiff', '.tif', '.webp', '.heic', '.heif'} #Pronto mas formatos de imagenes
+SUPPORTED_EXT = {'.jpg', '.jpeg', '.jpe', '.jfif', '.png', '.bmp', '.gif', '.tiff', '.tif',
+                 '.webp', '.avif', '.heic', '.heif'}
 THUMB_SIZE = (140, 140)
 PREVIEW_SIZE = (560, 560)
-PHASH_THRESHOLD = 5
+PHASH_THRESHOLD = 6
 THEMES = ["flatly", "cosmo", "litera", "minty", "darkly", "superhero", "cyborg"]
 
-#idiomas 
+APP_NAME = "Snap Purge"
 
 LANG_NAMES = {
     'es': 'Español', 'en': 'English', 'de': 'Deutsch', 'ja': '日本語',
@@ -62,7 +81,7 @@ T = {
                btn_scan="Buscar duplicados", btn_scanning="Analizando...", status_ready="Selecciona una carpeta para comenzar.",
                status_analyzing="Analizando {current}/{total} imágenes...", status_none="No se encontraron duplicados. ✅",
                status_found="{groups} grupos · {dupes} duplicadas · {space} para liberar",
-               stat_photos="Fotos analizadas", stat_groups="Grupos", stat_space="Espacio recuperable",
+               stat_photos="Fotos analizadas", skipped_info="⚠ {count} imágenes no se pudieron leer (ver)", skipped_title="Imágenes que no se pudieron leer", stat_groups="Grupos", stat_space="Espacio recuperable",
                group_title="Grupo {n} · {count} fotos", tag_exact="Idénticas", tag_similar="Similares",
                btn_recommended="Selección inteligente", btn_none="Deseleccionar todo", btn_delete="Eliminar seleccionadas",
                selected_info="{count} seleccionadas · {space} a liberar", keep_badge="✓ Se conserva",
@@ -91,7 +110,7 @@ T = {
                btn_scan="Find duplicates", btn_scanning="Scanning...", status_ready="Select a folder to begin.",
                status_analyzing="Scanning {current}/{total} images...", status_none="No duplicates found. ✅",
                status_found="{groups} groups · {dupes} duplicates · {space} to free up",
-               stat_photos="Photos scanned", stat_groups="Groups", stat_space="Recoverable space",
+               stat_photos="Photos scanned", skipped_info="⚠ {count} images could not be read (view)", skipped_title="Images that could not be read", stat_groups="Groups", stat_space="Recoverable space",
                group_title="Group {n} · {count} photos", tag_exact="Identical", tag_similar="Similar",
                btn_recommended="Smart select", btn_none="Deselect all", btn_delete="Delete selected",
                selected_info="{count} selected · {space} to free", keep_badge="✓ Keep",
@@ -118,7 +137,7 @@ T = {
                btn_scan="Duplikate suchen", btn_scanning="Analysiere...", status_ready="Wähle einen Ordner, um zu beginnen.",
                status_analyzing="Analysiere {current}/{total} Bilder...", status_none="Keine Duplikate gefunden. ✅",
                status_found="{groups} Gruppen · {dupes} Duplikate · {space} freigebbar",
-               stat_photos="Analysierte Fotos", stat_groups="Gruppen", stat_space="Freigebbarer Speicher",
+               stat_photos="Analysierte Fotos", skipped_info="⚠ {count} Bilder konnten nicht gelesen werden (anzeigen)", skipped_title="Nicht lesbare Bilder", stat_groups="Gruppen", stat_space="Freigebbarer Speicher",
                group_title="Gruppe {n} · {count} Fotos", tag_exact="Identisch", tag_similar="Ähnlich",
                btn_recommended="Intelligente Auswahl", btn_none="Auswahl aufheben", btn_delete="Ausgewählte löschen",
                selected_info="{count} ausgewählt · {space} freizugeben", keep_badge="✓ Behalten",
@@ -147,7 +166,7 @@ T = {
                btn_scan="重複を検索", btn_scanning="解析中...", status_ready="フォルダを選択して開始してください。",
                status_analyzing="{current}/{total} 枚を解析中...", status_none="重複は見つかりませんでした。✅",
                status_found="{groups} グループ · {dupes} 件の重複 · {space} 節約可能",
-               stat_photos="解析した写真", stat_groups="グループ", stat_space="回収可能な容量",
+               stat_photos="解析した写真", skipped_info="⚠ {count} 枚の画像を読み込めませんでした（表示）", skipped_title="読み込めなかった画像", stat_groups="グループ", stat_space="回収可能な容量",
                group_title="グループ {n} · {count} 枚", tag_exact="完全一致", tag_similar="類似",
                btn_recommended="スマート選択", btn_none="選択解除", btn_delete="選択項目を削除",
                selected_info="{count} 件選択 · {space} 節約可能", keep_badge="✓ 保持",
@@ -174,7 +193,7 @@ T = {
                btn_scan="查找重复项", btn_scanning="正在分析...", status_ready="请选择一个文件夹开始。",
                status_analyzing="正在分析 {current}/{total} 张图片...", status_none="未发现重复照片。✅",
                status_found="{groups} 个分组 · {dupes} 张重复 · 可释放 {space}",
-               stat_photos="已分析照片", stat_groups="分组数", stat_space="可释放空间",
+               stat_photos="已分析照片", skipped_info="⚠ 有 {count} 张图片无法读取（查看）", skipped_title="无法读取的图片", stat_groups="分组数", stat_space="可释放空间",
                group_title="分组 {n} · {count} 张照片", tag_exact="完全相同", tag_similar="相似",
                btn_recommended="智能选择", btn_none="取消全选", btn_delete="删除所选",
                selected_info="已选 {count} 张 · 可释放 {space}", keep_badge="✓ 保留",
@@ -201,7 +220,7 @@ T = {
                btn_scan="Rechercher les doublons", btn_scanning="Analyse...", status_ready="Sélectionnez un dossier pour commencer.",
                status_analyzing="Analyse de {current}/{total} images...", status_none="Aucun doublon trouvé. ✅",
                status_found="{groups} groupes · {dupes} doublons · {space} à libérer",
-               stat_photos="Photos analysées", stat_groups="Groupes", stat_space="Espace récupérable",
+               stat_photos="Photos analysées", skipped_info="⚠ {count} images illisibles (voir)", skipped_title="Images illisibles", stat_groups="Groupes", stat_space="Espace récupérable",
                group_title="Groupe {n} · {count} photos", tag_exact="Identiques", tag_similar="Similaires",
                btn_recommended="Sélection intelligente", btn_none="Tout désélectionner", btn_delete="Supprimer la sélection",
                selected_info="{count} sélectionnées · {space} à libérer", keep_badge="✓ Conservée",
@@ -230,7 +249,7 @@ T = {
                btn_scan="Найти дубликаты", btn_scanning="Анализ...", status_ready="Выберите папку, чтобы начать.",
                status_analyzing="Анализ {current}/{total} изображений...", status_none="Дубликаты не найдены. ✅",
                status_found="{groups} групп · {dupes} дубликатов · {space} можно освободить",
-               stat_photos="Проанализировано фото", stat_groups="Группы", stat_space="Можно освободить",
+               stat_photos="Проанализировано фото", skipped_info="⚠ Не удалось прочитать изображений: {count} (показать)", skipped_title="Нечитаемые изображения", stat_groups="Группы", stat_space="Можно освободить",
                group_title="Группа {n} · {count} фото", tag_exact="Идентичные", tag_similar="Похожие",
                btn_recommended="Умный выбор", btn_none="Снять выделение", btn_delete="Удалить выбранное",
                selected_info="Выбрано {count} · освободится {space}", keep_badge="✓ Оставить",
@@ -255,6 +274,139 @@ T = {
 }
 
 
+
+# ======================================================================
+#  Motor de detección (independiente de la interfaz)
+# ======================================================================
+def open_image_upright(path):
+    """Abre una imagen aplicando la orientación EXIF (fotos de celular) y
+    aplanando la transparencia sobre fondo blanco. Devuelve (imagen_RGB, (ancho, alto) reales)."""
+    img = Image.open(path)
+    size = img.size
+    orientation = img.getexif().get(0x0112)
+    if orientation in (5, 6, 7, 8):
+        size = (size[1], size[0])
+    try:
+        img.draft('RGB', (1024, 1024))   # JPEG: decodifica más rápido a menor tamaño
+    except Exception:
+        pass
+    img = ImageOps.exif_transpose(img)
+    if img.mode in ('RGBA', 'LA') or (img.mode == 'P' and 'transparency' in img.info):
+        rgba = img.convert('RGBA')
+        bg = Image.new('RGB', rgba.size, (255, 255, 255))
+        bg.paste(rgba, mask=rgba.split()[-1])
+        img = bg
+    else:
+        img = img.convert('RGB')
+    return img, size
+
+
+def _orientations(img):
+    """Las 8 versiones de la imagen (rotaciones de 90° y espejos)."""
+    T = Image.Transpose
+    return [img, img.transpose(T.ROTATE_90), img.transpose(T.ROTATE_180), img.transpose(T.ROTATE_270),
+            img.transpose(T.FLIP_LEFT_RIGHT), img.transpose(T.TRANSPOSE),
+            img.transpose(T.FLIP_TOP_BOTTOM), img.transpose(T.TRANSVERSE)]
+
+
+def file_md5(path, chunk_size=1 << 20):
+    h = hashlib.md5()
+    with open(path, 'rb') as f:
+        while True:
+            chunk = f.read(chunk_size)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def analyze_images(files, threshold, progress=None):
+    """Agrupa duplicados exactos y visualmente similares.
+
+    - Exactos: mismo MD5.
+    - Similares: promedio de la distancia de Hamming de phash y dhash (0-64) <= threshold,
+      probando también las 8 rotaciones/espejos de la otra imagen.
+    - TODAS las imágenes se comparan entre sí (incluidas las que ya tienen copias exactas) y
+      los grupos se forman por conexión (A~B y B~C => A, B, C en el mismo grupo).
+
+    Devuelve (grupos, tipos, resoluciones, omitidas) donde omitidas = [(ruta, error)].
+    """
+    md5s, sizes, skipped = {}, {}, []
+    ok_paths, P, D = [], [], []
+
+    for i, path in enumerate(files):
+        try:
+            md5 = file_md5(path)
+            img, size = open_image_upright(path)
+            img.thumbnail((256, 256))
+            variants = _orientations(img)
+            ph = np.array([imagehash.phash(v).hash.flatten() for v in variants])
+            dh = np.array([imagehash.dhash(v).hash.flatten() for v in variants])
+            md5s[path], sizes[path] = md5, size
+            ok_paths.append(path)
+            P.append(ph)
+            D.append(dh)
+        except Exception as e:
+            skipped.append((path, f"{type(e).__name__}: {e}"))
+        if progress:
+            progress(i + 1, len(files))
+
+    n = len(ok_paths)
+    parent = list(range(n))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    # 1) Unir copias exactas
+    first_by_md5 = {}
+    for idx, path in enumerate(ok_paths):
+        if md5s[path] in first_by_md5:
+            union(first_by_md5[md5s[path]], idx)
+        else:
+            first_by_md5[md5s[path]] = idx
+
+    # 2) Unir parecidas (comparación vectorizada contra todas las siguientes)
+    if n > 1:
+        P = np.stack(P)   # (n, 8, 64)
+        D = np.stack(D)
+        for i in range(n - 1):
+            dp = (P[i + 1:] != P[i, 0]).sum(axis=2)   # (m, 8)
+            dd = (D[i + 1:] != D[i, 0]).sum(axis=2)
+            score = ((dp + dd) / 2.0).min(axis=1)
+            for j in np.nonzero(score <= threshold)[0]:
+                union(i, i + 1 + int(j))
+
+    clusters = {}
+    for idx in range(n):
+        clusters.setdefault(find(idx), []).append(ok_paths[idx])
+
+    groups, gtypes = [], []
+    for members in clusters.values():
+        if len(members) > 1:
+            groups.append(sorted(members))
+            gtypes.append('exact' if len({md5s[p] for p in members}) == 1 else 'similar')
+
+    order = sorted(range(len(groups)), key=lambda g: -sum(os.path.getsize(p) for p in groups[g][1:]))
+    return [groups[g] for g in order], [gtypes[g] for g in order], sizes, skipped
+
+
+def resource_path(filename):
+    """Devuelve la ruta correcta a un archivo de recursos (íconos, etc.)
+    tanto si el programa corre como script normal como si está empaquetado
+    con PyInstaller (--onefile)."""
+    if hasattr(sys, '_MEIPASS'):
+        return os.path.join(sys._MEIPASS, filename)
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+
+
 def human_size(num_bytes):
     for unit in ['B', 'KB', 'MB', 'GB']:
         if num_bytes < 1024:
@@ -266,8 +418,12 @@ def human_size(num_bytes):
 class DuplicateFinderApp:
     def __init__(self):
         self.lang = 'es'
-        self.win = tb.Window(themename="flatly", title=T[self.lang]['app_title'], size=(1180, 760))
+        self.win = tb.Window(themename="flatly", title=APP_NAME, size=(1180, 760))
         self.win.minsize(950, 600)
+        try:
+            self.win.iconbitmap(resource_path('snap_purge_icon.ico'))
+        except Exception:
+            pass  # si falta el .ico, sigue funcionando con el ícono por defecto
 
         self.folder = None
         self.groups = []          # lista de listas de rutas
@@ -277,6 +433,8 @@ class DuplicateFinderApp:
         self.check_vars = {}      # path -> BooleanVar
         self.last_status = ('ready',)
         self.threshold = PHASH_THRESHOLD
+        self.skipped = []
+        self.total_scanned = 0
         self.search_var = tk.StringVar()
         self.search_var.trace_add('write', lambda *a: self.display_results())
 
@@ -284,15 +442,22 @@ class DuplicateFinderApp:
         self._build_content()
         self.refresh_texts()
 
-    # ---------- Interfaz ----------
+    # ---------- UI construction ----------
     def _build_sidebar(self):
         self.sidebar = tb.Frame(self.win, bootstyle="dark", width=250)
         self.sidebar.pack(side='left', fill='y')
         self.sidebar.pack_propagate(False)
 
-        self.lbl_title = tb.Label(self.sidebar, text="📸", font=("Segoe UI", 28), bootstyle="inverse-dark")
-        self.lbl_title.pack(pady=(20, 0))
-        self.lbl_app_name = tb.Label(self.sidebar, font=("Segoe UI", 13, "bold"), bootstyle="inverse-dark", wraplength=210, justify='center')
+        try:
+            icon_img = Image.open(resource_path('snap_purge_icon.png'))
+            icon_img.thumbnail((64, 64))
+            self.sidebar_icon = ImageTk.PhotoImage(icon_img)
+            dark_bg = self.win.style.colors.dark
+            tk.Label(self.sidebar, image=self.sidebar_icon, bg=dark_bg, bd=0, highlightthickness=0).pack(pady=(20, 0))
+        except Exception:
+            tb.Label(self.sidebar, text="📸", font=("Segoe UI", 28), bootstyle="inverse-dark").pack(pady=(20, 0))
+        tb.Label(self.sidebar, text=APP_NAME, font=("Segoe UI", 16, "bold"), bootstyle="inverse-dark").pack(pady=(4, 0))
+        self.lbl_app_name = tb.Label(self.sidebar, font=("Segoe UI", 9), bootstyle="inverse-dark", wraplength=210, justify='center')
         self.lbl_app_name.pack(pady=(2, 15))
 
         tb.Separator(self.sidebar, bootstyle="secondary").pack(fill='x', padx=15, pady=5)
@@ -352,6 +517,7 @@ class DuplicateFinderApp:
         self.stat_photos = self._make_stat_row()
         self.stat_groups = self._make_stat_row()
         self.stat_space = self._make_stat_row()
+        self.btn_skipped = tb.Button(self.sidebar, bootstyle="warning-link", command=self.show_skipped)
 
     def _make_stat_row(self):
         row = tb.Frame(self.sidebar, bootstyle="dark")
@@ -424,7 +590,6 @@ class DuplicateFinderApp:
         self.refresh_texts()
 
     def refresh_texts(self):
-        self.win.title(self.t('app_title'))
         self.lbl_app_name.config(text=self.t('app_title'))
         self.lbl_lang.config(text=self.t('sidebar_lang'))
         self.lbl_theme.config(text=self.t('sidebar_theme'))
@@ -441,6 +606,7 @@ class DuplicateFinderApp:
         self.btn_export.config(text=self.t('btn_export'))
         self.btn_delete.config(text=self.t('btn_delete'))
         self.lbl_threshold.config(text=self.t('lbl_threshold'))
+        self.update_skipped_button()
         self.threshold_tooltip.text = self.t('threshold_tooltip')
         self.lbl_search.config(text=self.t('search_placeholder'))
         self.refresh_status()
@@ -474,6 +640,7 @@ class DuplicateFinderApp:
         for w in self.scroll_frame.winfo_children():
             w.destroy()
         self.groups, self.group_types, self.resolutions = [], [], {}
+        self.skipped, self.total_scanned = [], 0
         self.check_vars, self.thumb_refs = {}, []
         threading.Thread(target=self.scan_folder, daemon=True).start()
 
@@ -489,64 +656,30 @@ class DuplicateFinderApp:
         self.win.after(0, self.refresh_status)
         self.win.after(0, lambda: self.progress.config(maximum=max(total, 1), value=0))
 
-        exact_hashes, phashes = {}, {}
-        for i, path in enumerate(files):
-            try:
-                md5 = self.file_md5(path)
-                exact_hashes.setdefault(md5, []).append(path)
-                with Image.open(path) as img:
-                    self.resolutions[path] = img.size
-                    phashes[path] = imagehash.phash(img.convert('RGB'))
-            except Exception as e:
-                print(f"Error: {path}: {e}")
-
-            self.win.after(0, lambda v=i + 1: self.progress.config(value=v))
-            if i % 5 == 0:
-                self.last_status = ('analyzing', i + 1, total)
+        def on_progress(done, total_files):
+            self.win.after(0, lambda v=done: self.progress.config(value=v))
+            if done % 3 == 0 or done == total_files:
+                self.last_status = ('analyzing', done, total_files)
                 self.win.after(0, self.refresh_status)
 
-        used = set()
-        groups, gtypes = [], []
-        for paths in exact_hashes.values():
-            if len(paths) > 1:
-                groups.append(paths)
-                gtypes.append('exact')
-                used.update(paths)
-
-        remaining = sorted([p for p in phashes if p not in used])
-        visited = set()
-        for i, p1 in enumerate(remaining):
-            if p1 in visited:
-                continue
-            group = [p1]
-            for p2 in remaining[i + 1:]:
-                if p2 not in visited and phashes[p1] - phashes[p2] <= self.threshold:
-                    group.append(p2)
-                    visited.add(p2)
-            if len(group) > 1:
-                visited.add(p1)
-                groups.append(group)
-                gtypes.append('similar')
-
-        # Ordenar por espacio potencial a liberar (mayor primero)
-        order = sorted(range(len(groups)), key=lambda i: -sum(os.path.getsize(p) for p in groups[i][1:]))
-        self.groups = [groups[i] for i in order]
-        self.group_types = [gtypes[i] for i in order]
-
+        groups, gtypes, sizes, skipped = analyze_images(files, self.threshold, on_progress)
+        self.groups, self.group_types = groups, gtypes
+        self.resolutions = sizes
+        self.skipped = skipped
+        self.total_scanned = total - len(skipped)
         self.win.after(0, self.display_results)
 
-    @staticmethod
-    def file_md5(path, chunk_size=8192):
-        h = hashlib.md5()
-        with open(path, 'rb') as f:
-            while True:
-                chunk = f.read(chunk_size)
-                if not chunk:
-                    break
-                h.update(chunk)
-        return h.hexdigest()
+    def show_skipped(self):
+        top = tb.Toplevel(self.win)
+        top.title(self.t('skipped_title'))
+        top.geometry("720x360")
+        txt = tk.Text(top, wrap='none')
+        txt.pack(fill='both', expand=True, padx=8, pady=8)
+        for path, err in self.skipped:
+            txt.insert('end', f"{path}\n    -> {err}\n\n")
+        txt.config(state='disabled')
 
-    # ---------- resultados ----------
+    # ---------- Results ----------
     def display_results(self):
         self.btn_scan.config(state='normal', text=self.t('btn_scan'))
         for w in self.scroll_frame.winfo_children():
@@ -585,7 +718,7 @@ class DuplicateFinderApp:
             tag_text = self.t('tag_exact') if gtype == 'exact' else self.t('tag_similar')
             tb.Label(header, text=tag_text, bootstyle=f"{tag_style}-inverse", padding=(8, 2)).pack(side='left', padx=10)
 
-            # Determinar recomendado "mejor resolución, luego mayor tamaño"
+            # Determinar recomendado (mejor resolución, luego mayor tamaño)
             best = max(group, key=lambda p: (self.resolutions.get(p, (0, 0))[0] * self.resolutions.get(p, (0, 0))[1], os.path.getsize(p)))
 
             items_frame = tb.Frame(card)
@@ -596,14 +729,14 @@ class DuplicateFinderApp:
                 item.pack(side='left', padx=6, pady=4)
 
                 try:
-                    with Image.open(path) as img:
-                        img.thumbnail(THUMB_SIZE)
-                        tkimg = ImageTk.PhotoImage(img)
-                        self.thumb_refs.append(tkimg)
-                        img_lbl = tk.Label(item, image=tkimg, cursor="hand2")
-                        img_lbl.pack()
-                        img_lbl.bind("<Button-1>", lambda e, p=path: self.open_preview(p))
-                        img_lbl.bind("<Button-3>", lambda e, p=path: self.show_context_menu(e, p))
+                    img, _ = open_image_upright(path)
+                    img.thumbnail(THUMB_SIZE)
+                    tkimg = ImageTk.PhotoImage(img)
+                    self.thumb_refs.append(tkimg)
+                    img_lbl = tk.Label(item, image=tkimg, cursor="hand2")
+                    img_lbl.pack()
+                    img_lbl.bind("<Button-1>", lambda e, p=path: self.open_preview(p))
+                    img_lbl.bind("<Button-3>", lambda e, p=path: self.show_context_menu(e, p))
                 except Exception:
                     tb.Label(item, text="?", width=15).pack()
 
@@ -631,7 +764,7 @@ class DuplicateFinderApp:
         menu.add_command(label=self.t('ctx_delete_this'), command=lambda: self.delete_single(path))
         menu.tk_popup(event.x_root, event.y_root)
 
-    # ---------- Funciones ----------
+    # ---------- Rename / move / open location / export ----------
     def rename_file(self, path):
         current_name = os.path.basename(path)
         new_name = simpledialog.askstring(self.t('rename_title'), self.t('rename_prompt'), initialvalue=current_name, parent=self.win)
@@ -647,7 +780,7 @@ class DuplicateFinderApp:
             messagebox.showerror(self.t('errors_title'), self.t('rename_error', error=e))
             return
 
-        # Esto actualiza referencias internas: grupos, checkboxes y resoluciones
+        # Actualizar referencias internas: grupos, checkboxes y resoluciones
         for group in self.groups:
             if path in group:
                 group[group.index(path)] = new_path
@@ -734,25 +867,32 @@ class DuplicateFinderApp:
         messagebox.showinfo(self.t('btn_export'), self.t('export_done', path=path))
 
     def update_stats(self, space=0):
-        total_files = sum(len(g) for g in self.groups)
-        self.stat_photos['val'].config(text=str(total_files))
+        self.stat_photos['val'].config(text=str(self.total_scanned))
         self.stat_groups['val'].config(text=str(len(self.groups)))
         self.stat_space['val'].config(text=human_size(space))
+        self.update_skipped_button()
+
+    def update_skipped_button(self):
+        if self.skipped:
+            self.btn_skipped.config(text=self.t('skipped_info', count=len(self.skipped)))
+            self.btn_skipped.pack(anchor='w', padx=10, pady=(6, 0))
+        else:
+            self.btn_skipped.pack_forget()
 
     def open_preview(self, path):
         top = tb.Toplevel(self.win)
         top.title(f"{self.t('preview_title')} — {os.path.basename(path)}")
         try:
-            with Image.open(path) as img:
-                img.thumbnail(PREVIEW_SIZE)
-                tkimg = ImageTk.PhotoImage(img)
-                self.thumb_refs.append(tkimg)
-                tk.Label(top, image=tkimg).pack(padx=10, pady=10)
+            img, _ = open_image_upright(path)
+            img.thumbnail(PREVIEW_SIZE)
+            tkimg = ImageTk.PhotoImage(img)
+            self.thumb_refs.append(tkimg)
+            tk.Label(top, image=tkimg).pack(padx=10, pady=10)
         except Exception:
             tb.Label(top, text="No se pudo cargar la imagen").pack(padx=20, pady=20)
         tb.Label(top, text=path, wraplength=560, font=("Segoe UI", 8)).pack(pady=(0, 10))
 
-    # ---------- Seleccionar y Eliminar ----------
+    # ---------- Selection & deletion ----------
     def select_recommended(self):
         for group in self.groups:
             best = max(group, key=lambda p: (self.resolutions.get(p, (0, 0))[0] * self.resolutions.get(p, (0, 0))[1], os.path.getsize(p)))
