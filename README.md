@@ -60,3 +60,6 @@ de las librerías de terceros que usa este proyecto.
 Los pull requests son bienvenidos. Para cambios grandes, abre primero un issue
 para discutir qué te gustaría cambiar.
 
+##  Extra
+Por el momento no funciona los iconos .ico, se arreglara en un futuro, pero la herramienta funciona correctamente
+
