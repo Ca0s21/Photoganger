@@ -1,4 +1,4 @@
-#  Photogamger
+#  Photoganger
 
 Herramienta gratuita y de código abierto para encontrar y limpiar fotos duplicadas
 en tu computadora — tanto duplicados exactos (mismo archivo, distinto nombre) como
