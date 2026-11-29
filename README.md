@@ -23,25 +23,6 @@ duplicados visuales (misma foto recomprimida, reescalada o editada).
 La forma más fácil: ve a la pestaña [**Releases**](../../releases) de este repositorio
 y descarga `Snap Purge.exe`. No necesitas instalar Python ni nada más.
 
-##  Correr desde el código fuente
-
-Requiere Python 3.10+.
-
-```bash
-git clone https://github.com/Ca0s21/Snap-Purge.git
-cd Snap-Purge
-pip install -r requirements.txt
-python snap_purge.py
-```
-
-##  Compilar tu propio .exe
-
-```bash
-pip install pyinstaller
-pyinstaller --onefile --windowed --name "Snap Purge" --icon=snap_purge_icon.ico --add-data "snap_purge_icon.png;." --collect-all ttkbootstrap --collect-all pillow_heif --hidden-import PIL._tkinter_finder snap_purge.py
-```
-
-El ejecutable queda en la carpeta `dist/`.
 
 > **Nota:** al abrir el `.exe` por primera vez, Windows puede mostrar una advertencia
 > de SmartScreen porque no está firmado digitalmente. Es normal en software gratuito
