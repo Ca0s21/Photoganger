@@ -1,1 +1,1 @@
-""" Esto es cosa antogua """
+""" Esto es cosa antigua """
